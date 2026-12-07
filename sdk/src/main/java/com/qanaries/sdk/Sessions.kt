@@ -50,7 +50,9 @@ internal class Sessions(
             say("a new session replaced the previous one")
             cur.queue.finish()
         }
-        begin(store.load()?.takeIf { it.token == token } ?: Store.State(token, wall(), 0), fresh = true)
+        val now = wall()
+        // Saved state for this token carries on (the same link opened in a new process); without it, see [firstSeq].
+        begin(store.load()?.takeIf { it.token == token } ?: Store.State(token, now, firstSeq(now)), fresh = true)
     }
 
     private fun begin(state: Store.State, fresh: Boolean) {
@@ -79,6 +81,18 @@ internal class Sessions(
     companion object {
         /** Covers the longest test (the 14-day closed test); a session older than this stops on the device. */
         const val SESSION_TTL_MS = 15L * 24 * 3600 * 1000
+
+        /** 2026-01-01T00:00Z, where [firstSeq] counts from. */
+        const val SEQ_EPOCH_MS = 1_767_225_600_000L
+
+        /**
+         * The first seq of a session this device has no saved state for: 4 per second since 2026-01-01, never below 0.
+         * The same token may have sent events before (its state went with the 15-day end, or another claim's link came
+         * in between), and the API keeps only the first event for a seq, so starting at 0 would get the new events
+         * silently dropped; the clock puts them above every earlier one. The server refuses seq ≥ 1e9
+         * (api/src/validate.ts SEQ_PER_LINK): this seed reaches that in late 2033.
+         */
+        fun firstSeq(wallMs: Long): Long = ((wallMs - SEQ_EPOCH_MS) / 250).coerceAtLeast(0)
 
         /** `qs_` (a tester's session) or `qc_` (a developer's check) and then base64url: 16 to 128 characters (the API's bounds). */
         fun isToken(s: String): Boolean =

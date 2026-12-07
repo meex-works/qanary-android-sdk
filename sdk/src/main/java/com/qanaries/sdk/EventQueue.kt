@@ -127,7 +127,7 @@ internal class EventQueue(
                     say("server: session finished ($code)")
                     return finishedForGood("server")
                 }
-                code in 200..499 -> {   // delivered, or refused for good (a malformed batch): either way it's done with
+                code in 200..299 || code in REFUSED -> {   // delivered, or refused for good: either way it's done with
                     say(if (code < 300) "sent ${batch.size} events" else "batch refused ($code)")
                     val last = batch.last().seq
                     synchronized(lock) {
@@ -136,7 +136,9 @@ internal class EventQueue(
                         rewrite()
                     }
                 }
-                else -> { say("send failed ($code); will retry"); return }   // no answer, or a server error: kept
+                // No answer, a server error, or any other 4xx (403, 408, 429: a firewall or rate rule in front of the
+                // API, not the batch): kept for the next tick.
+                else -> { say("send failed ($code); will retry"); return }
             }
         }
     }
@@ -164,6 +166,8 @@ internal class EventQueue(
         const val MAX_PENDING = 5000
         const val TICK_S = 10L
         const val HEARTBEAT_S = 60L
+        /** The only answers that refuse a batch for good (malformed, too large, invalid): sending it again can't help. */
+        val REFUSED = setOf(400, 413, 422)
     }
 }
 

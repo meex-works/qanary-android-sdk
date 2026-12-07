@@ -12,7 +12,7 @@ plugins {
     `maven-publish`
 }
 
-val sdkVersion = "0.2.1" // keep in step with Qanary.VERSION
+val sdkVersion = "0.2.2" // keep in step with Qanary.VERSION
 
 android {
     namespace = "com.qanaries.sdk"

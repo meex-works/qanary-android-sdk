@@ -2,6 +2,7 @@ package com.qanaries.sdk
 
 import android.app.Activity
 import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.view.ViewTreeObserver
@@ -23,7 +24,7 @@ import java.io.File
  */
 object Qanary {
     const val EXTRA_SESSION = "com.qanaries.sdk.SESSION"
-    const val VERSION = "0.2.1"
+    const val VERSION = "0.2.2"
     private const val TAG = "Qanary"
     internal const val ENDPOINT_ERROR = "Qanary: the endpoint must be https (http only to 10.0.2.2, localhost or 127.0.0.1); the SDK stays off"
 
@@ -123,22 +124,32 @@ object Qanary {
         return u.protocol == "https" || (u.protocol == "http" && u.host in setOf("10.0.2.2", "localhost", "127.0.0.1"))
     }
 
+    /**
+     * An activity rebuilt from saved state (the process died and the tester came back to it) or opened from Recents
+     * carries the intent Qanary first opened it with. That token was taken back then and its session may have ended
+     * since (the report is in, or 15 days passed): taking it again would restart an ended session.
+     */
+    internal fun fromEarlierLaunch(restored: Boolean, intentFlags: Int): Boolean =
+        restored || (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+
     private object Callbacks : Application.ActivityLifecycleCallbacks {
-        private fun takeToken(a: Activity) {
-            val token = a.intent?.getStringExtra(EXTRA_SESSION) ?: return
-            a.intent?.removeExtra(EXTRA_SESSION)
+        private fun takeToken(a: Activity, restored: Boolean) {
+            val intent = a.intent ?: return
+            val token = intent.getStringExtra(EXTRA_SESSION) ?: return
+            intent.removeExtra(EXTRA_SESSION)   // this process's copy only: Android rebuilds a restored activity from the original
+            if (fromEarlierLaunch(restored, intent.flags)) return log("ignored the session token of an activity restored or opened from Recents")
             if (!Sessions.isToken(token)) return log("ignored a session extra that isn't a Qanary token")
             diskOk { sessions?.take(token) }
         }
 
-        override fun onActivityCreated(a: Activity, b: Bundle?) = takeToken(a)
+        override fun onActivityCreated(a: Activity, b: Bundle?) = takeToken(a, restored = b != null)
 
         override fun onActivityStarted(a: Activity) {
             if (started++ == 0) session?.queue?.add("foreground")
         }
 
         override fun onActivityResumed(a: Activity) {
-            takeToken(a)   // the app was already running and Qanary brought it forward with a token
+            takeToken(a, restored = false)   // the app was already running and Qanary brought it forward with a token
             session ?: return
             screen(a.javaClass.simpleName)
             // The watchers look up the session when they fire: after it ends they record nothing, and a session that

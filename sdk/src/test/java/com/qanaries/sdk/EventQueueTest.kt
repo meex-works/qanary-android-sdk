@@ -70,7 +70,7 @@ class EventQueueTest {
         q.flush()
         val b = t.bodies[0]
         assertEquals(token, b.getString("sessionToken"))
-        assertEquals("0.2.1", b.getString("sdkVersion"))
+        assertEquals("0.2.2", b.getString("sdkVersion"))
         assertEquals("the app it's in, for the verify check", "com.example.mealpal", b.getString("appId"))
         val ev = t.events(0)
         assertEquals(listOf(0L, 120L), ev.map { it.getLong("t") })
@@ -100,12 +100,30 @@ class EventQueueTest {
     }
 
     @Test fun aRefusedBatchIsDroppedNotRetriedForever() {
-        val t = FakeTransport(400)
-        val q = queue(t)
-        q.add("heartbeat")
-        q.flush()
-        assertEquals(0, q.count)
-        assertFalse(file.exists())
+        for (status in listOf(400, 413, 422)) {
+            file.delete()
+            val q = queue(FakeTransport(status))
+            q.add("heartbeat")
+            q.flush()
+            assertEquals("$status", 0, q.count)
+            assertFalse(file.exists())
+        }
+    }
+
+    @Test fun otherClientErrorsKeepTheBatchForTheNextTry() {
+        for (status in listOf(401, 403, 408, 429)) {
+            file.delete()
+            val t = FakeTransport(status, 200)
+            val q = queue(t)
+            q.add("heartbeat")
+            q.flush()
+            assertEquals("$status: a firewall or rate rule, not the batch", 1, q.count)
+            assertEquals(listOf(0L), seqsOnDisk())
+            q.flush()
+            assertEquals(0, q.count)
+            assertEquals("the same event again", listOf(0L, 0L), t.allSeqs())
+            q.shutdown(deleteFile = true)
+        }
     }
 
     @Test fun goneOrUnknownSessionStopsForGood() {

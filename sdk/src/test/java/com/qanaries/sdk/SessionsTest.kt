@@ -113,6 +113,44 @@ class SessionsTest {
         assertEquals(0, t.bodies.size)
     }
 
+    @Test fun aFreshSessionsFirstSeqComesFromTheClock() {
+        assertEquals(0L, Sessions.firstSeq(Sessions.SEQ_EPOCH_MS))
+        assertEquals("4 a second", 4L, Sessions.firstSeq(Sessions.SEQ_EPOCH_MS + 1_000))
+        assertEquals("never below 0", 0L, Sessions.firstSeq(0))
+        val late2033 = 2_017_000_000_000L   // 2033-11-30
+        assertTrue("below the server's 1e9 a link until late 2033", Sessions.firstSeq(late2033) < 1_000_000_000L)
+        assertTrue(Sessions.firstSeq(late2033 + 7L * 86_400_000) >= 1_000_000_000L)
+    }
+
+    @Test fun theSameTokenAfterItsStateWentStartsAboveEverySeqItUsed() {
+        now = Sessions.SEQ_EPOCH_MS + 30L * 86_400_000
+        val t = FakeTransport()
+        val s = sessions(t)
+        s.take(a)
+        repeat(120) { s.current!!.queue.add("heartbeat") }
+        s.current!!.queue.flush()
+        val used = t.allSeqs().max()
+        // The 15-day end clears the state; the tester opens the app from Qanary with the same link the next day.
+        now += 16L * 86_400_000
+        s.current!!.queue.tick()
+        assertNull(store.load())
+        val t2 = FakeTransport()
+        val s2 = sessions(t2)
+        s2.take(a)
+        s2.current!!.queue.flush()
+        assertTrue("new events land above the old ones, so the API keeps them", t2.allSeqs().min() > used)
+    }
+
+    @Test fun savedStateForTheTokenStillWinsOverTheClock() {
+        now = Sessions.SEQ_EPOCH_MS + 30L * 86_400_000
+        store.save(Store.State(a, now - 1_000, 77))
+        val t = FakeTransport()
+        val s = sessions(t)
+        s.take(a)   // the same link, opened in a new process before restore() saw it
+        s.current!!.queue.flush()
+        assertEquals(77L, t.events(0)[0].getLong("seq"))
+    }
+
     @Test fun eventFilesOfOtherSessionsAreRemovedAtLaunch() {
         store.save(Store.State(a, now, 0))
         File(store.dir, "events-stale.jsonl").writeText("{}\n")
@@ -241,5 +279,13 @@ class EndpointTest {
         assertFalse(Qanary.endpointAllowed("api.qanaries.com"))
         assertFalse(Qanary.endpointAllowed("https://"))
         assertFalse(Qanary.endpointAllowed(""))
+    }
+}
+
+class LaunchTest {
+    @Test fun aTokenIsTakenOnlyFromAFreshLaunch() {
+        assertFalse("opened from Qanary just now", Qanary.fromEarlierLaunch(restored = false, intentFlags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertTrue("rebuilt after the process died", Qanary.fromEarlierLaunch(restored = true, intentFlags = 0))
+        assertTrue("opened from Recents", Qanary.fromEarlierLaunch(restored = false, intentFlags = android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

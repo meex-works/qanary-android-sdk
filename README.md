@@ -30,7 +30,7 @@ The `content` filter means Gradle asks our repository for `com.qanaries` artifac
 
 ```kotlin
 dependencies {
-    implementation("com.qanaries:sdk:0.2.1")
+    implementation("com.qanaries:sdk:0.2.2")
 }
 ```
 
