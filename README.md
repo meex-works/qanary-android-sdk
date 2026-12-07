@@ -313,7 +313,8 @@ goes to the background. A batch looks like this:
 
 - `sessionToken` starts `qs_` for a tester's session and `qc_` for your own check.
 - `appId` is your app's package name. We use it only for the check, to confirm the build is your app.
-- `seq` goes up by one with every event of a session, across launches. A session with no saved state on the device
+- `seq` only ever goes up within a session: by one per event within a launch, and it can skip numbers between launches
+  (they're reserved in blocks of 50). A session with no saved state on the device
   starts from a clock-based number (4 a second since 1 January 2026), not 0. Our server keeps the first event for each
   `seq`, so a batch sent twice is stored once.
 - `t` is milliseconds since the session started in this launch. It restarts at 0 on each launch.
